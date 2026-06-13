@@ -4,7 +4,7 @@ Main application with all pins and components defined
 """
 import machine
 import dht
-from time import sleep
+from time import sleep, ticks_ms, ticks_diff
 
 # =====================================================
 # CONFIG  --  tweak these for tuning
@@ -114,50 +114,64 @@ def blink_status(times=1):
         sleep(0.1)
 
 # =====================================================
-# MAIN LOOP (placeholder)
+# STATE MACHINE
+# =====================================================
+
+# (vehicle color, pedestrian color, duration seconds, next state)
+PHASES = {
+    'VEHICLE_GREEN':     ('green',     'red',   VEHICLE_MIN_GREEN,     'VEHICLE_YELLOW'),
+    'VEHICLE_YELLOW':    ('yellow',    'red',   VEHICLE_YELLOW_TIME,   'ALL_RED_VEH_TO_PED'),
+    'ALL_RED_VEH_TO_PED': ('red',      'red',   ALL_RED_VEH_TO_PED,    'PEDESTRIAN_GREEN'),
+    'PEDESTRIAN_GREEN':  ('red',       'green', PED_GREEN_TIME,        'ALL_RED_PED_TO_VEH'),
+    'ALL_RED_PED_TO_VEH': ('red',      'red',   ALL_RED_PED_TO_VEH,    'VEHICLE_REDYELLOW'),
+    'VEHICLE_REDYELLOW': ('redyellow', 'red',   VEHICLE_REDYELLOW_TIME, 'VEHICLE_GREEN'),
+}
+
+class TrafficController:
+    def __init__(self):
+        self.state = None
+        self.state_since = ticks_ms()
+        self._enter('VEHICLE_GREEN')
+
+    def _elapsed(self):
+        """Time elapsed in current state (seconds)"""
+        return ticks_diff(ticks_ms(), self.state_since) / 1000.0
+
+    def _enter(self, state):
+        """Enter a new state and apply its light settings"""
+        self.state = state
+        self.state_since = ticks_ms()
+        veh, ped, duration, _ = PHASES[state]
+        set_vehicle_light(veh)
+        set_pedestrian_light(ped)
+        print("-> %-20s veh=%-9s ped=%s (%.1fs)" % (state, veh, ped, duration if duration else 0))
+
+    def tick(self):
+        """Main update tick - call frequently"""
+        veh, ped, duration, nxt = PHASES[self.state]
+
+        # Advance to next state when duration elapsed
+        if duration is not None and self._elapsed() >= duration:
+            self._enter(nxt)
+
+# =====================================================
+# MAIN LOOP
 # =====================================================
 
 if __name__ == '__main__':
-    print("\nStarting main loop...")
-    print(f"Config: PED_GREEN={PED_GREEN_TIME}s, VEHICLE_MIN={VEHICLE_MIN_GREEN}s")
+    print("=" * 60)
+    print("AMPELSTEUERUNG - Traffic Light Controller")
+    print("=" * 60)
+    print(f"Vehicle green time   : {VEHICLE_MIN_GREEN}s")
+    print(f"Pedestrian green time: {PED_GREEN_TIME}s")
+    print("=" * 60)
+
+    controller = TrafficController()
 
     try:
         while True:
-            # Test: cycle through lights using config timings
-            print("\nVehicle: Green (hold for min time)")
-            set_pedestrian_light('red')
-            set_vehicle_light('green')
-            sleep(VEHICLE_MIN_GREEN)
-
-            print("Vehicle: Yellow")
-            set_vehicle_light('yellow')
-            sleep(VEHICLE_YELLOW_TIME)
-
-            print("ALL RED (vehicle to pedestrian)")
-            set_pedestrian_light('red')
-            set_vehicle_light('red')
-            sleep(ALL_RED_VEH_TO_PED)
-
-            print("Pedestrian: Green")
-            set_pedestrian_light('green')
-            set_vehicle_light('red')
-            sleep(PED_GREEN_TIME)
-
-            print("ALL RED (pedestrian to vehicle)")
-            set_pedestrian_light('red')
-            set_vehicle_light('red')
-            sleep(ALL_RED_PED_TO_VEH)
-
-            print("Vehicle: Red+Yellow (prepare to go)")
-            set_vehicle_light('redyellow')
-            sleep(VEHICLE_REDYELLOW_TIME)
-
-            # Poll sensor
-            temp, humid = read_sensor()
-            if temp is not None:
-                print(f"Sensor: Temp={temp}C, Humidity={humid}%")
-            else:
-                print("Sensor: error")
+            controller.tick()
+            sleep(0.02)  # ~50 Hz tick rate
 
     except KeyboardInterrupt:
         print("\nStopping...")
