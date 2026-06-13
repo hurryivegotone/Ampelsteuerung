@@ -23,7 +23,7 @@ SENSOR_POLL_INTERVAL  = 1.0    # seconds between readings
 RISE_WINDOW           = 6.0    # seconds of history the rise is measured over
 TEMP_RISE_DELTA       = 1.0    # min degC rise over the window (DHT11 = 1 degC steps)
 HUMID_RISE_DELTA      = 5.0    # min % RH rise over the window
-REQUEST_COOLDOWN      = 5.0    # seconds to ignore re-triggers after a request
+REQUEST_COOLDOWN      = 20.0    # seconds to ignore re-triggers after a request
 SENSOR_FAULT_LIMIT    = 5      # consecutive read errors before fail-safe
 
 # --- Behaviour ---
@@ -162,8 +162,9 @@ class RiseDetector:
 # =====================================================
 
 # (vehicle color, pedestrian color, duration seconds, next state)
+# REST has duration None: it waits for a pedestrian request instead
 PHASES = {
-    'VEHICLE_GREEN':     ('green',     'red',   VEHICLE_MIN_GREEN,     'VEHICLE_YELLOW'),
+    'VEHICLE_GREEN':     ('green',     'red',   None,                   'VEHICLE_YELLOW'),
     'VEHICLE_YELLOW':    ('yellow',    'red',   VEHICLE_YELLOW_TIME,   'ALL_RED_VEH_TO_PED'),
     'ALL_RED_VEH_TO_PED': ('red',      'red',   ALL_RED_VEH_TO_PED,    'PEDESTRIAN_GREEN'),
     'PEDESTRIAN_GREEN':  ('red',       'green', PED_GREEN_TIME,        'ALL_RED_PED_TO_VEH'),
@@ -178,6 +179,8 @@ class TrafficController:
         self.detector = RiseDetector()
         self.last_poll = ticks_ms()
         self.sensor_faults = 0
+        self.pedestrian_request = False
+        self.last_request_ms = ticks_diff(ticks_ms(), int(REQUEST_COOLDOWN * 1000) + 1)
         self._enter('VEHICLE_GREEN')
 
     def _elapsed(self):
@@ -192,6 +195,15 @@ class TrafficController:
         set_vehicle_light(veh)
         set_pedestrian_light(ped)
         print("-> %-20s veh=%-9s ped=%s (%.1fs)" % (state, veh, ped, duration if duration else 0))
+
+    def latch_request(self):
+        """Latch a pedestrian crossing request, respecting cooldown"""
+        now = ticks_ms()
+        if ticks_diff(now, self.last_request_ms) >= REQUEST_COOLDOWN * 1000:
+            if not self.pedestrian_request:
+                print("** Pedestrian crossing REQUESTED (sensor peak)")
+            self.pedestrian_request = True
+            self.last_request_ms = now
 
     def _poll_sensor(self):
         """Poll sensor and detect pedestrian rises"""
@@ -214,13 +226,23 @@ class TrafficController:
         print("Sensor: T=%sC RH=%s%% (dT=%+.1f dRH=%+.1f)%s" % (
             temp, humid, self.detector.d_temp, self.detector.d_humid, flag))
 
+        if is_rise:
+            self.latch_request()
+
     def tick(self):
         """Main update tick - call frequently"""
         self._poll_sensor()
 
         veh, ped, duration, nxt = PHASES[self.state]
 
-        # Advance to next state when duration elapsed
+        # VEHICLE_GREEN is a rest state: honor a request once vehicles had their minimum green
+        if self.state == 'VEHICLE_GREEN':
+            if self.pedestrian_request and self._elapsed() >= VEHICLE_MIN_GREEN:
+                self.pedestrian_request = False
+                self._enter(nxt)
+            return
+
+        # Timed phase: advance when elapsed
         if duration is not None and self._elapsed() >= duration:
             self._enter(nxt)
 
