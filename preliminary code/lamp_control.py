@@ -1,62 +1,101 @@
 """
-Lamp control via serial input
-Control GPIO 8 lamp from Mac through serial console
+Traffic Light Control (Ampel 1 - Cars)
+Control RGB lamp (Red, Yellow, Green) from Mac through serial console
+GPIO 6: Red
+GPIO 7: Yellow
+GPIO 8: Green
 """
 import machine
-import sys
 
-# Lamp on GPIO 8
-lamp = machine.Pin(8, machine.Pin.OUT)
-lamp.off()
+# Traffic light pins
+red = machine.Pin(6, machine.Pin.OUT)
+yellow = machine.Pin(7, machine.Pin.OUT)
+green = machine.Pin(8, machine.Pin.OUT)
 
 # Status LED
 led = machine.Pin("LED", machine.Pin.OUT)
 
+# Turn all off initially
+red.off()
+yellow.off()
+green.off()
+led.off()
+
 print("=" * 50)
-print("Lamp Control (GPIO 8)")
-print("Type commands in console:")
-print("  'on'  - Turn lamp ON")
-print("  'off' - Turn lamp OFF")
-print("  'toggle' - Toggle lamp")
-print("  'status' - Show current status")
+print("Traffic Light Control (Ampel 1 - Cars)")
+print("Pins: Red=6, Yellow=7, Green=8")
+print()
+print("Commands:")
+print("  red on/off       - Control red light")
+print("  yellow on/off    - Control yellow light")
+print("  green on/off     - Control green light")
+print("  status           - Show all colors status")
+print("  all off          - Turn all lights off")
 print("=" * 50)
 
 def show_status():
-    state = "ON" if lamp.value() == 1 else "OFF"
-    print(f"Lamp is: {state}")
+    r = "ON" if red.value() == 1 else "OFF"
+    y = "ON" if yellow.value() == 1 else "OFF"
+    g = "ON" if green.value() == 1 else "OFF"
+    print(f"Red: {r}  |  Yellow: {y}  |  Green: {g}")
 
 show_status()
 
 while True:
     try:
-        # Read input from Mac console
-        command = input("Command: ").strip().lower()
+        command = input("\nCommand: ").strip().lower()
 
-        if command == "on":
-            lamp.on()
+        if command == "red on":
+            red.on()
             led.on()
-            print("Lamp turned ON")
+            print("Red ON")
             show_status()
 
-        elif command == "off":
-            lamp.off()
-            led.off()
-            print("Lamp turned OFF")
+        elif command == "red off":
+            red.off()
+            print("Red OFF")
             show_status()
 
-        elif command == "toggle":
-            lamp.toggle()
-            led.toggle()
+        elif command == "yellow on":
+            yellow.on()
+            led.on()
+            print("Yellow ON")
+            show_status()
+
+        elif command == "yellow off":
+            yellow.off()
+            print("Yellow OFF")
+            show_status()
+
+        elif command == "green on":
+            green.on()
+            led.on()
+            print("Green ON")
+            show_status()
+
+        elif command == "green off":
+            green.off()
+            print("Green OFF")
             show_status()
 
         elif command == "status":
             show_status()
 
+        elif command == "all off":
+            red.off()
+            yellow.off()
+            green.off()
+            led.off()
+            print("All lights OFF")
+            show_status()
+
         else:
-            print("Unknown command. Try: on, off, toggle, status")
+            print("Commands: red on/off, yellow on/off, green on/off, status, all off")
 
     except KeyboardInterrupt:
-        print("\nStopping...")
-        lamp.off()
+        print("\nStopping... turning all lights off")
+        red.off()
+        yellow.off()
+        green.off()
         led.off()
         break
